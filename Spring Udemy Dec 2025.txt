@@ -1,0 +1,597 @@
+
+Spring configuration :
+-----------------------------
+
+to set active profile set proparties
+
+spring :
+	application :
+		name : config-demo
+	profiles :
+		active : dev
+-------------------------------------
+
+Inter service communication :
+if you need to read in details then go through spring cloud documentation
+
+two type of communication
+1. Synchronous - REST, SOAP, Tightly couple
+	can done using
+	RestTemplate, Openfeign, RestClient, WebClient, HttpInterface
+	
+HttpClient was first inter service communication
+To tackle issue like service instance mangement and fault taulrence 
+things like Euraka were integrated with RestTemplete
+
+OpenFeign(Not most recomened by spring doc) is use to avoid boiler plate code
+Useses some annotation to communicate
+eg. 
+@FeigenClient(name = "example-service" , url="http://example.com")
+public interface ExampleFeignClient{
+@GetMapping("api/resource")
+String getResource;
+
+RestClient :
+Three types
+1.. RestClient introduce in spring 6
+eg impl
+RestClient rstClient = new RestClient.create("http://example.com")
+	String response = rstClient ("WWW.url.com")
+	.uri("api/resource")
+	.retrives()
+	.bodyToMono(String.class)
+2. WebClient : Introduce in spring 5 , WebFlux asycronous operation
+	support reactive programming, ideal of highthroughtpus operation
+	integrates with mono and flux 
+	if you are dealing with reactive programming then only you need to chose this.
+	eg impl
+		WebClient clie = new WebClient.create("http://example.com")
+		Mono<String> response = webClient.get("WWW.url.com"
+	.	uri("api/resource")
+		.retrives()
+		.bodyToMono(String.class)
+
+
+
+3. HTTP Interface :
+	introduce in spring 6 
+	annotated interface with genrated proxy impl
+	simillar to OpenFeign but build on spring 6 without require spring cloud
+	uses @HttpInterface to declare REST clients in declarative way
+	need to implement using RestClient, WebClient
+	eg impl
+		@HttpInterface (url = "/url/api",method = "HttpMethod.GET")
+		public interface MyClient{
+			String getResource();
+			}
+
+As per spring document following are recomeneded for communication
+1 RestClient 2.WebClient 3. HttpInterface
+RestTemplate is outdated
+
+which one need to use
+RestClient and WebClient 
+
+2. Asynchronius - Message queue,Rabbit mq,kafka
+
+
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+Spring cloud Netflix Eureka server :
+
+Use to enable dynamic service discovery
+assigns uniqe identifier to each searvice
+netflix introduced eureka server in 2012
+as per there requrement need to run 3000 microservices
+
+
+Benifits :
+service discovery
+load balancing
+fault tolarance and resiliance
+scalablity and elasticity
+service monitoring and health check
+
+-----------------------------------------------------------------------------------------------------------------------------
+
+Eureka server configuration
+--------------------------------------
+Add Eureka server depedency
+Add @EnableEurakaServer annotation on main annotation
+add in proparties file
+server.port=8761
+eureka.client.register-with-eureka=false
+eureka.client.fetch-registry  =false
+
+Registering microservice with eureka server
+create another microservice
+add below propaties to register your microservice with eureka
+eureka.client.register-with-eureka=true
+eureka.client.fetch-registry  =true
+
+dependency: eureka discovery client
+
+-------------------------------------------------------
+Inter service call using RestTemplate for eureka server :
+
+Once your service is register with eureka you need to configure RestTemplate method
+by through you are colling another service need to mark method with @LoadBalanced
+eg.
+
+@Congigutation
+public class RestTempletConfig{
+@Bean
+@LoadBalanced
+public RestTemelete restTemplete(RestTeampletBuilder builder){
+return builder.build();
+}
+
+---------------------------------------------------------------------------------------------------------------------
+
+API Gateway :
+An entry point to request
+
+Advantages :
+authenticate incoming request and pass only valid request to service
+Request routing
+Load balancing
+Authentication and autherization
+Rate limiting
+
+required dependency
+Spring boot starter gateway 
+
+How to set gateway
+
+server :
+  port : 8080
+spring :
+   Cloud :
+      gateway :
+        routes : 
+	id : product-service
+	uri : http://localhost:8081
+	predicates : 
+	   - Path = /api/products/**
+	id : order-service
+	uri : http://localhost:8082
+	predicates : 
+	   - Path = /api/products/**
+	id : user-service
+	uri : http://localhost:8083
+	predicates : 
+	   - Path = /api/products/**
+
+for app.proparties
+
+spring.cloud.gateway.routes[0].id=product-service
+spring.cloud.gateway.routes[0].url=http://localhost:8081
+spring.cloud.gateway.routes[0].predicates[0]=Path=/api/product/**
+
+spring.cloud.gateway.routes[1].id=order-service
+spring.cloud.gateway.routes[1].url=http://localhost:8082
+spring.cloud.gateway.routes[1].predicates[1]=Path=/api/order/**
+
+spring.cloud.gateway.routes[2].id=user-service
+spring.cloud.gateway.routes[2].url=http://localhost:8083
+spring.cloud.gateway.routes[2]].predicates[2]=Path=/api/user/**
+
+What happen in above config
+all request filter out through port 8080 which is gateway
+if url validated throug routes only then it validated
+if your using eureka server then you can mange load balancing for service by url name
+lb://USER-SERVICE
+
+Add routes using java code
+
+@configuration
+public class GatewayConfig{
+
+@Bean
+public RouteLocation customeRouteLocator(RouteLocatorBuilder builder) {
+return builder.routes()
+		.route("product-service", r-> r
+		.path("/api/product")
+		,uri("lb://product-service")
+
+Best practise to implment API GateWay
+Use load balancing
+Impl Authentication and security
+Handle errors gracefully
+
+
+
+---------------------------------------------------------------------------------------------------------------------------------
+
+Adding global filters and Authentication :
+
+Filters : filter out each request that coming from gateway
+
+How to implement global filter in gateway
+you need to create a component annotated class inside where your main application class present
+
+@Component
+public class LoggingFilter implemnt GlobalFilter {
+
+private static final Logger logger = LoggerFactory.getLogger(LoggingFilter.class)
+
+@Override
+public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain)
+logger.info("Incoming request " +exchange.getRequest.getPath();
+return chain.filter(exchange);
+}
+
+-----------------------------------------------------------------------------------------------------------------------------------------
+Securing with JWT authentication
+
+Another type of filter we need to implement called WebFilter
+
+@Component
+public class JwtFilter implemnt WebFilter{
+
+private static final Logger logger = LoggerFactory.getLogger(LoggingFilter.class)
+
+@Override
+public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain)
+logger.info("Incoming request " +exchange.getRequest.getPath();
+String authHeader = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION)
+	if(authHeader == null || !authHeader.startWith("Barrer")){
+	return exchange.getResponse.setComplete();
+	}
+return chain.filter(exchange);
+
+
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+Introduction of fault taulrance and circuit breaking
+
+Fault taulrance : Keep things running if anything breaks
+
+Application failure reason : bad connection, traffic overloaded, hardware issues, crashes, maintaince, server failures.
+taking too much time for response due to multiple request, slow db, external api delays.
+(Read resliance4j Documentation)
+
+How to handle it :
+Retry mechanism
+Timeouts 
+Fallback response 
+caching
+Asychronious processing
+Timeout and fallback
+
+Resiliance 4J
+ability to recover quickly
+fault taularance library
+Resilance 4J modules :
+Retry Module : retry modules before giveup
+
+RateLimiter
+Bulkhead
+Circuit Breaker
+
+Circiit Breaker :
+Microservices are connected to each other
+by internal calling can form a circuit
+As per Resilance4j docoumentation
+there are 3 state of circuit breaker
+Closed : working fine(ckt close)
+Open : down
+Half close : allowed only limited calls
+
+depencdency : Resilance4J (Spring cloud circuit breaker)
+to enable circit breaker add below config
+
+resliance4J :
+  circuitbreaker :
+    instances :
+     productService :
+       registerHealthIndicatior : 4
+          minimumNumberOf|Calls : 5
+            permistedNumberOfCallsInHalfOpenState : 3
+              
+
+FallBack Mechanism :
+If any service down print propar message to end user
+
+Circuit Breaker using spring cloud gateway
+add dependency in gateway
+spring cloud circuit breaker reactor resliance4j
+
+resliance4J :
+  circuitbreaker :
+    instances :
+     productService :
+       registerHealthIndicatior : 4
+          minimumNumberOf|Calls : 5
+            permistedNumberOfCallsInHalfOpenState : 3
+
+Retry pattern:
+Helpful when failures are temprory
+like bad network or service overload
+
+---------------------------------------------------------------------------------------------------------------------------
+Asychronous Communication :
+You do't need to wait complete request
+There is middle man who takes care of request
+Advantages :
+Better perfromance
+Fault taularance
+scalablity
+loose coupling
+
+Message queues :
+Producer : A services which produces message
+Consumer : A service which recives message
+
+List of message brokers
+RabbitMQ
+Amazon simple queue service
+ActiveMQ
+
+Message exchanges and its type :
+when Service A send Message to service B
+those are catced by service A with Exchanges
+Exchanges bind those message and sent to 
+Specific queue block
+
+Message Exchange type :
+Direct Exchange Normal exchange of messages send to any single queue
+
+Fanout Exchange : broadcast every message to each message queue
+
+Topic Exchange : Messages dynamically based on pattern in routing key
+eg : if msg type is app.error then it goes to error queue
+if msg type is app.order then it wil goes to order queue
+
+Headers Exchange : Based on head message goes to specific queue
+
+Running rabbit mq through docker
+start image after downloading or taking pull or rabbitmq image
+
+Integreating rabbit mq with spring :
+Add dependency in order service :
+Spring for rabbit mq
+
+add config in yml
+Spring :
+   rabbitmq :
+     host : localhost
+     port : 5672
+     username : guest
+     password : guest
+    exchange :
+       name : order.exchange
+    queue : 
+       name : order.queue
+    routing :
+      key : order.tracking
+
+Create java class configuration for rabbit mq :
+@Configuration
+public class RabbitMQConfiguration {
+
+@Value(${rabbitmq.queue.name})
+private String queueName;
+
+@Value(${rabitmq.exchange.name})
+private String exchangeName;
+
+@Value(${rabitmq.routing.key})
+private String routingKey;
+
+@Bean
+public Queue queue(){
+
+ return QueueBuilder.duarable(queueName)
+		.build();
+
+//Queue and exchanges imported from org.springframework.amaqp.core package
+
+@Bean
+public TopicExchange exchange(){
+	return ExchangeBuilder.topicExchange(exchangeName)		
+       		.durable(true)
+		.build();
+
+@Bean
+public Binding binding(){
+	return BindingBuilder.bind(queue())
+	.to(exchange())
+	.with(routingKey);
+
+// set rabitmq admin config
+@Bean
+public AmqpAdmin amqpAdmin(ConnectionFactory factory){
+	RabbitAdmin admin = new RabbitAdmin(factory);
+	admin.setAutoStartup(true);
+	return admin;
+
+//to convert messages into json
+@Bean 
+public MessageConverter messageConverter(){
+	return new Jackson2JsonMessageConverter();
+
+//define template 
+@Bean
+public RabbitTemplete rabbitMqTemplete(ConnectionFactory factory){
+RabbitTemplete templete = new RabbitTemplete(factory);
+templete.setMessageconverter(messageConverter());
+templete.setExchange(exchangeName);
+return templete;
+
+Publishing message to rabbitmq :
+Inject RabbitTemplete to OrderService
+
+rabbitmqTemplete.converAndSend("order.exchange","order.queue", Map.of("orderId",saveOrder.getId,status,"CREATED"));
+inside rabbit mq you can see the publish messages were created
+
+Create Notification service(Consumer, part 2)
+add dependency
+spring.amqp
+web
+
+to connect with rabbit mq we need to configure in yml
+here we are connecting the same instance of rabbitmq
+Spring :
+   rabbitmq :
+     host : localhost
+     port : 5672
+     username : guest
+     password : guest
+    exchange :
+       name : order.exchange
+    queue : 
+       name : order.queue
+    routing :
+      key : order.tracking
+
+Add configuration java class in notification service
+
+@Configuration
+public class RabbitMQConfiguration {
+
+@Value(${rabbitmq.queue.name})
+private String queueName;
+
+@Value(${rabitmq.exchange.name})
+private String exchangeName;
+
+@Value(${rabitmq.routing.key})
+private String routingKey;
+
+@Bean
+public Queue queue(){
+
+ return QueueBuilder.duarable(queueName)
+		.build();
+
+//Queue and exchanges imported from org.springframework.amaqp.core package
+
+@Bean
+public TopicExchange exchange(){
+	return ExchangeBuilder.topicExchange(exchangeName)		
+       		.durable(true)
+		.build();
+
+@Bean
+public Binding binding(){
+	return BindingBuilder.bind(queue())
+	.to(exchange())
+	.with(routingKey);
+
+// set rabitmq admin config
+@Bean
+public AmqpAdmin amqpAdmin(ConnectionFactory factory){
+	RabbitAdmin admin = new RabbitAdmin(factory);
+	admin.setAutoStartup(true);
+	return admin;
+
+//to convert messages into json
+@Bean 
+public MessageConverter messageConverter(){
+	return new Jackson2JsonMessageConverter();
+
+//define template 
+@Bean
+public RabbitTemplete rabbitMqTemplete(ConnectionFactory factory){
+RabbitTemplete templete = new RabbitTemplete(factory);
+templete.setMessageconverter(messageConverter());
+templete.setExchange(exchangeName);
+return templete;
+
+Create another class for consumer
+
+@Service
+public class OrderEventConsumer{
+
+	@RabbitListner(queues="{rabbitmq.queue.name}"
+	public void handlerOverEvent(Map<String,Object> orderEvent){
+		System.out.printl(Recived Order Event" +orderEvent);
+}
+ you can see the messages in log
+if notification service is down and some order created it will me added to queue
+once it back notifaction can read from queue
+
+Setting up DTO communication between services :
+use dto to exchange data
+
+If you want to use free utilisation of Rabbitmq hosting for devlopement
+you can use cloudamqp.com
+you just need to singup
+after filling all required details you can see
+LAVANMQ message broker click on it
+
+
+
+
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Apache Kafka 
+-------------------
+
+Event Streaming : means continously capturing event in real time. 
+		storing them in logs. and allowing them to react immediatly or later
+
+
+	PRODUCER ==> KAFKA ==> CONSUMER
+	producer : responsible to produce events
+	Kafka : store events
+	consumer : event can be share through notification service, sms, email
+	there are diffrent method to process trasfer kafka events
+	Request/Response, Batch Processing(file data process), Message queues(rabbit mq, SQS), Event streaming(kAFKA)
+	
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+		
+	  
+
+
+
+
+
+
+
